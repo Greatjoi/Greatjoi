@@ -303,7 +303,7 @@ const PLACES = [
  P("ltw","Lake Tobias Wildlife Park",["zoo","farm"],["spring","summer","fall"],35,"760 Tobias Rd, Halifax, PA 17032","Daily May 1 – Labor Day, then weekends only through October. Closed Nov–Apr.",1,"Zoo exhibits $11 · under 3 free",
    "A day trip. The petting zoo is included, and the open-air safari tour is extra.","https://www.laketobias.com","717-362-9126")
 ];
-const autoArea = () => { const c = (o.city || "") + " " + (o.st || ""); return /\b17(0|1|5)\d\d\b/.test(c) || (AREA.test(c) && !/\b(oh|ohio|tn|ky|nh|me|or|in|mo|va|nj|ct|il)\b/i.test(o.st || "")); };
+const autoArea = () => { const c = (o.city || "") + " " + (o.st || ""); return /\b17(0|1|5)\d\d\b/.test(c) || (AREA.test(o.city || "") && (!(o.st || "").trim() || /^\s*(pa\b|penn)/i.test(o.st))); };
 const inArea = () => o.local === "on" ? true : o.local === "off" ? false : autoArea();
 const placesFor = (k, sk) => PLACES.filter(x => x.kinds.includes(k) && x.seasons.includes(sk)).sort((a,b) => a.mi - b.mi);
 const zoneOf = mi => mi <= 20 ? "Near you" : mi <= 30 ? "20–30 mi" : "Day trip";
@@ -415,7 +415,7 @@ function weekData() {
   const days = DAYS.map((name, i) => {
     const dt = new Date(mon); dt.setDate(mon.getDate() + i); const key = dt.toISOString().slice(0,10);
     if (i > 4) { spentBefore += +o.spent[key] || 0; return {i, name, dt, key, home:true, a:{k:"home", title:"Home together", tip:"Everyone together, no plans. Rest up for next week.", c:0}}; }
-    const favs = o.favs.filter(f => (f.day === "any" || +f.day === i) && (f.season === "all" || f.season === sk))
+    const favs = o.favs.filter(f => (f.day === "any" || +f.day === i) && (f.season === "all" || (Array.isArray(f.season) ? f.season.includes(sk) : f.season === sk)))
       .map(f => ({k:f.kind || "park", title:f.name, q:f.addr ? f.name + ", " + f.addr : f.name, addr:f.addr, hours:f.hours, tip:f.note || "One of your saved favorites.", fav:true, photo:f.photo, c:+f.cost||0}));
     const real = inArea() ? realOptions(i) : [];
     const all = real.length ? [...real, ...favs] : [...SEASONS[sk][i], ...favs];
@@ -542,7 +542,7 @@ function favsView() {
     ${inArea() ? `<div class="card"><h2 style="font-size:22px">Local spots we found</h2><p class="mut">Real places near ${esc(o.city)} with addresses, hours and prices (checked ${CHECKED}). Tap ☆ Save to add one to your week.</p>
       ${PLACES.map(x => placeCard(x, true)).join("")}</div>` : ""}
     <div class="card">${o.favs.map(f => `<div class="li"><span class="ph">${okPhoto(f.photo) ? `<img src="${f.photo}" alt="" style="width:100%;height:100%;object-fit:cover">` : art("park", p)}</span>
-      <div class="g"><b>★ ${esc(f.name)}</b> ${costTag(+f.cost||0)}${f.addr ? `<div class="mut">${esc(f.addr)}</div>` : ""}<div class="mut">${f.day === "any" ? "Any weekday" : esc(DAYS[+f.day])} · ${PAL[f.season] ? PAL[f.season].name : "All year"}${f.note ? " · " + esc(f.note) : ""}</div></div>
+      <div class="g"><b>★ ${esc(f.name)}</b> ${costTag(+f.cost||0)}${f.addr ? `<div class="mut">${esc(f.addr)}</div>` : ""}<div class="mut">${f.day === "any" ? "Any weekday" : esc(DAYS[+f.day])} · ${Array.isArray(f.season) ? f.season.map(k => PAL[k] ? PAL[k].name : k).join(", ") : PAL[f.season] ? PAL[f.season].name : "All year"}${f.note ? " · " + esc(f.note) : ""}</div></div>
       <button class="x" data-del="favs:${esc(f.id)}" aria-label="Remove">✕</button></div>`).join("") || '<p class="mut">No favorites yet. When you find a spot you love, save it here and it will show up in the week.</p>'}</div>
   </main>`;
 }
@@ -629,7 +629,7 @@ document.addEventListener("click", e => {
   if (ds.savep) {
     const x = PLACES.find(p => p.id === ds.savep); const i = o.favs.findIndex(f => f.pid === x.id);
     if (i >= 0) o.favs.splice(i, 1);
-    else o.favs.push({id:uid(), pid:x.id, name:x.name, addr:x.addr, hours:x.hours, kind:x.kinds[0], day:"any", season:x.seasons.length === 4 ? "all" : x.seasons[0], note:x.tip, cost:x.c, photo:""});
+    else o.favs.push({id:uid(), pid:x.id, name:x.name, addr:x.addr, hours:x.hours, kind:x.kinds[0], day:"any", season:x.seasons.length === 4 ? "all" : x.seasons.slice(), note:x.tip, cost:x.c, photo:""});
     save();
   }
   else if (ds.free) { o.budget.freeOnly = !o.budget.freeOnly; save(); }
@@ -645,7 +645,7 @@ document.addEventListener("click", e => {
   else if (ds.clear) { state.shopping = state.shopping.filter(x => !x.done); save(); }
   else if (ds.invite) {
     const d = weekData().days[+ds.invite];
-    const msg = d.a.real ? `Hi! We're going to ${d.a.title} at ${d.a.place} on ${d.name} (${fmt(d.dt)}) at ${d.a.time.split("–")[0]}. Want to bring the kids and join us?` : `Hi! We're going to ${d.a.title} on ${d.name} (${fmt(d.dt)}). Want to bring the kids and join us?`;
+    const msg = d.a.real ? `Hi! We're going to ${d.a.title} at ${d.a.place} on ${d.name} (${fmt(d.dt)})${/^\d{1,2}(:\d\d)?\s*[ap]m/i.test(d.a.time.split("–")[0].trim()) ? " at " + d.a.time.split("–")[0].trim() : ""}. Want to bring the kids and join us?` : `Hi! We're going to ${d.a.title} on ${d.name} (${fmt(d.dt)}). Want to bring the kids and join us?`;
     toast(msg, "Copying…");
     try { navigator.clipboard.writeText(msg).then(() => document.getElementById("tst").textContent = "Copied! Paste it into a text to her.", () => document.getElementById("tst").textContent = "Press and hold the message to copy it."); }
     catch (err) { document.getElementById("tst").textContent = "Press and hold the message to copy it."; }
